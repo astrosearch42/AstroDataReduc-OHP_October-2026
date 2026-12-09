@@ -4,15 +4,29 @@ Pipeline de réduction d'images FITS (`.fit` et `.fits`) acquises à l'OHP.
 
 ## Réduction photométrique
 
-Pour chaque filtre, le master flat doit être construit à partir des flats bruts après soustraction du master bias, masquage des pixels saturés et normalisation individuelle à une médiane de 1. Le master flat final est également renormalisé à 1.
+Les masters sont calculés par médiane pixel à pixel :
+
+```text
+master_bias(x,y) = médiane_i [bias_i(x,y)]
+master_dark_t(x,y) = médiane_{i : pose_i = t} [dark_i(x,y)]
+```
+
+Le master dark est donc calculé séparément pour chaque durée de pose et
+conserve le niveau de bias des darks bruts. Pour chaque filtre, le master flat
+est construit à partir des flats bruts selon les étapes suivantes :
+
+```text
+flat_corrigé_i = flat_i - master_dark(pose_i)
+flat_normalisé_i = flat_corrigé_i / médiane(pixels valides de flat_corrigé_i)
+```
+
+Les pixels saturés (valeur >= 65535) et les pixels non positifs après correction
+sont ignorés dans le calcul du flat. Le choix de correction est explicite : le
+pipeline utilise exactement le master sélectionné, et signale une erreur s'il
+est absent.
 
 ```text
 image_reduite = (image_science - master_bias) / master_flat_normalisé
-```
-
-Le master dark est construit par médiane des darks bruts et conserve le niveau de bias. Le choix de correction est explicite : le pipeline utilise exactement le master sélectionné, et signale une erreur s'il est absent.
-
-```text
 image_reduite = (image_science - master_dark) / master_flat_normalisé
 ```
 
@@ -83,15 +97,18 @@ chaque canal et la valeur lue dans leur header. Quatre modes sont disponibles :
 (R+SII/G+Ha/B+OIII). Les filtres OHP
 `R Cousin`, `V Cousin`, `B Cousin`, `Ha Baader`, `Halpha`,
 `OIII Baader`, `SDSS g`, `SDSS r`, `SDSS i` et `SDSS z` sont reconnus.
-Après la détection, le bouton « Aligner les images » aligne les
-fichiers sur le canal rouge avec `astroalign` et conserve les résultats dans
+Après la détection, le bouton « Aligner les images » choisit comme référence
+l'image au plus petit FWHM médian, puis aligne les fichiers avec `astroalign`
+et conserve les résultats dans
 `.recombination_aligned`. Le bouton « Recombiner les canaux » réutilise ensuite
 ces fichiers alignés, puis le résultat est écrit sous
 `rgb_recombined.fits`, `hoo_recombined.fits`, `sho_recombined.fits` ou
 `rgb_hoo_recombined.fits` ou `rgb_sho_recombined.fits` sous forme de cube FITS
-dans l'ordre `R/G/B`. L'alignement utilise directement `astroalign` sur les
-images sélectionnées. Une erreur d'alignement est affichée dans la console et
-bloque le traitement afin de ne pas produire une image mal superposée.
+dans l'ordre `R/G/B`. Si Astroalign échoue, un repli par translation est tenté
+uniquement si au moins six étoiles confirment un décalage cohérent. Le cache
+d'alignement est recalculé si les images ne sont pas alignées sur la référence
+au meilleur FWHM. Une erreur d'alignement est affichée dans la console et
+bloque le traitement si la transformation ne peut pas être validée.
 Si plusieurs fichiers correspondent à un même canal, une boîte de dialogue
 affiche les différences de header et impose de sélectionner le fichier à
 utiliser pour chaque canal ambigu avant le lancement du traitement. Fermer

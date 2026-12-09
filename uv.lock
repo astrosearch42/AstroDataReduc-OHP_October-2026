@@ -38,6 +38,7 @@ dependencies = [
     { name = "pyinstaller" },
     { name = "pyside6" },
     { name = "python-dateutil" },
+    { name = "scikit-image" },
 ]
 
 [package.metadata]
@@ -49,6 +50,7 @@ requires-dist = [
     { name = "pyinstaller", specifier = ">=6.22.3" },
     { name = "pyside6", specifier = ">=6.9.2" },
     { name = "python-dateutil", specifier = ">=3.0.0" },
+    { name = "scikit-image", specifier = ">=0.26.0" },
 ]
 
 [[package]]

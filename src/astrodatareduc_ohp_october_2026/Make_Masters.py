@@ -34,6 +34,7 @@ def make_master_offset(offset_dir=OFFSET_DIR, output_dir=MASTER_DIR):
             raise ValueError(f"Les images d'offset ont des dimensions incompatibles : {file}")
         datastore[i] = current
         print(f"Bias en cours : {i + 1}/{nfiles}")
+    # Calcul du master bias : médiane pixel à pixel des offsets.
     result = np.median(datastore, axis=0)
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     header = header_ori
@@ -106,7 +107,9 @@ def make_master_flat(
                 f"Flat {filter_name or 'général'} en cours : "
                 f"{i + 1}/{nfiles}"
             )
+        # Calcul du master flat : médiane pixel à pixel des flats normalisés.
         result = np.nanmedian(normalized, axis=0)
+        # Renormalisation du master flat pour que sa médiane valide soit égale à 1.
         result /= np.nanmedian(result)
         exposure = exposure_token(header_ori)
         master_stem = "master_flat" if filter_name is None else f"master_flat_{filter_name}"
@@ -159,6 +162,7 @@ def make_master_dark(dark_dir, output_dir=MASTER_DIR):
                 f"Dark {exposure} en cours : "
                 f"{index + 1}/{len(exposure_files)}"
             )
+        # Calcul du master dark de cette pose : médiane pixel à pixel des darks.
         result = np.median(stack, axis=0)
         output = Path(output_dir) / f"master_dark_{exposure}.fits"
         header = headers_by_exposure[exposure]

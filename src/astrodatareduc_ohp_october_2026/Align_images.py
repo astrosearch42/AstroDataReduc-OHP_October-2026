@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import astroalign as aa
+from skimage.transform import SimilarityTransform
 
 from .Utils.Utils import (
     FITS_SUFFIXES,
@@ -58,6 +59,85 @@ def color_alignment_data(
     return rgb, header
 
 
+def _translation_alignment(
+    source: np.ndarray,
+    reference: np.ndarray,
+) -> tuple[SimilarityTransform, int, float]:
+    """Estime une translation fiable quand Astroalign ne trouve pas assez de triangles."""
+    source_points = aa._find_sources(source, detection_sigma=5, min_area=5)[:100]
+    reference_points = aa._find_sources(reference, detection_sigma=5, min_area=5)[:100]
+    if len(source_points) == 0 or len(reference_points) == 0:
+        raise ValueError("Aucune étoile détectée pour estimer une translation.")
+
+    differences = reference_points[None, :, :] - source_points[:, None, :]
+    nearby = np.all(np.abs(differences) <= 20, axis=2)
+    if not np.any(nearby):
+        raise ValueError("Aucune étoile commune à moins de 20 pixels.")
+
+    shift_bins = np.rint(differences[nearby]).astype(np.int32)
+    unique_bins, vote_counts = np.unique(
+        shift_bins,
+        axis=0,
+        return_counts=True,
+    )
+    best_bin = unique_bins[np.argmax(vote_counts)]
+    cluster = differences[
+        np.all(np.abs(differences - best_bin) <= 1, axis=2)
+    ]
+    shift = np.median(cluster, axis=0)
+
+    matched_pairs = []
+    for _ in range(4):
+        distances = np.linalg.norm(
+            source_points[:, None, :] + shift - reference_points[None, :, :],
+            axis=2,
+        )
+        used_sources = set()
+        used_references = set()
+        matched_pairs = []
+        for flat_index in np.argsort(distances, axis=None):
+            source_index, reference_index = np.unravel_index(
+                flat_index,
+                distances.shape,
+            )
+            if distances[source_index, reference_index] > 2.5:
+                break
+            if (
+                source_index in used_sources
+                or reference_index in used_references
+            ):
+                continue
+            used_sources.add(source_index)
+            used_references.add(reference_index)
+            matched_pairs.append((source_index, reference_index))
+        if len(matched_pairs) < 6:
+            raise ValueError(
+                "Moins de six étoiles communes confirment la translation."
+            )
+        source_indices, reference_indices = np.asarray(matched_pairs).T
+        matched_differences = (
+            reference_points[reference_indices] - source_points[source_indices]
+        )
+        shift = np.median(matched_differences, axis=0)
+
+    residuals = np.linalg.norm(
+        source_points[source_indices] + shift - reference_points[reference_indices],
+        axis=1,
+    )
+    rms = float(np.sqrt(np.mean(residuals**2)))
+    if rms > 1.25:
+        raise ValueError(
+            f"Les étoiles ne confirment pas une translation précise "
+            f"(erreur quadratique {rms:.2f} px)."
+        )
+
+    return (
+        SimilarityTransform(translation=(float(shift[0]), float(shift[1]))),
+        len(matched_pairs),
+        rms,
+    )
+
+
 def register_image(
     source: np.ndarray,
     reference: np.ndarray,
@@ -75,7 +155,22 @@ def register_image(
                 return aligned
             except (aa.MaxIterError, ValueError) as exc:
                 last_error = exc
-        raise last_error
+        try:
+            transform, matched_count, rms = _translation_alignment(
+                source,
+                reference,
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"Astroalign n'a pas trouvé de transformation "
+                f"({last_error}); l'alignement par translation a échoué : {exc}"
+            ) from last_error
+        print(
+            f"[Alignement] Repli sur une translation validée par "
+            f"{matched_count} étoiles (erreur {rms:.2f} px)."
+        )
+        aligned, _ = aa.apply_transform(transform, source, reference)
+        return aligned
     if source.ndim != 3 or reference.ndim != 3:
         raise ValueError("Les images à aligner doivent avoir la même structure couleur.")
     source_luminance = np.nanmean(source, axis=0)

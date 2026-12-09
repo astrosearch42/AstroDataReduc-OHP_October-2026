@@ -30,6 +30,9 @@ FLTRNM_OHP = {
     'R': 'R',
     'V': 'V',
     'B': 'B',
+    'Rouge': 'R',
+    'Vert': 'V',
+    'Bleu': 'B',
     'CH4': 'CH4',
     'R Cousin': 'R',
     'R Cousins': 'R',
@@ -37,14 +40,18 @@ FLTRNM_OHP = {
     'V Cousins': 'V',
     'B Cousin': 'B',
     'B Cousins': 'B',
-    'Bleu': 'B',
-    'Ha Baader': 'Ha',
     'Halpha': 'Ha',
-    'OIII Baader': 'O3',
     'SDSS g': 'G',
     'SDSS i': 'I',
     'SDSS r': 'R',
     'SDSS z': 'Z',
+    'Sans Filtre': 'None',
+    'B Baader': 'B',
+    'V Baader': 'V',
+    'R Baader': 'R',
+    'Ha Baader': 'Ha',
+    'OIII Baader': 'O3',
+    'I Baader': 'IR',
 }
 FITS_SUFFIXES = (".fit", ".fits")
 
@@ -383,11 +390,11 @@ def print_header(file, keywords_list = None, l=0):
 
 def modify_header(file, keyword, value):
     """Modifie ou ajoute un mot-clé dans l'header d'un fichier FITS."""
-    if keyword == "EXPTIME":
+    if keyword == "EXPTIME" or keyword == "EXPOSURE":
         try:
             value = float(value)
         except ValueError as exc:
-            raise ValueError(f"Valeur invalide pour EXPTIME : {value!r}") from exc
+            raise ValueError(f"Valeur invalide pour EXPTIME/EXPOSURE : {value!r}") from exc
     
     with fits.open(file, mode='update') as fits_file:
         header = fits_file[0].header

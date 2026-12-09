@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 
-from .align_images import align_selected_images, align_selected_images_basic
+from .align_images import (
+    align_selected_images,
+    align_selected_images_basic,
+    best_fwhm_reference,
+)
 from .Utils.Utils import (
     FITS_SUFFIXES,
     FLTRNM_OHP,
@@ -11,6 +15,21 @@ from .Utils.Utils import (
     read_raw_image,
     write_fits_image,
 )
+
+
+def _aligned_files_use_reference(
+    aligned_paths: set[Path],
+    reference: Path,
+) -> bool:
+    if not aligned_paths:
+        return False
+    for path in aligned_paths:
+        if not path.is_file():
+            return False
+        _, header = read_raw_image(path, get_header=1)
+        if header.get("ALIGNREF") != reference.name:
+            return False
+    return True
 
 
 def _channel_from_filter(raw_filter: object) -> str | None:
@@ -163,11 +182,15 @@ def combine_channels(
     existing_aligned = (
         set(aligned_dir.iterdir()) if aligned_dir.is_dir() else set()
     )
-    if not expected_aligned.issubset(existing_aligned):
+    reference = best_fwhm_reference(source_paths)
+    if (
+        not expected_aligned.issubset(existing_aligned)
+        or not _aligned_files_use_reference(expected_aligned, reference)
+    ):
         aligned_paths = align_selected_images(
             source_paths,
             aligned_dir,
-            reference_file=channels["R"][0],
+            reference_file=reference,
         )
         aligned_by_source = {
             source.resolve(): aligned
@@ -318,12 +341,7 @@ def _read_aligned_custom_sources(
     ]
     if not sources:
         raise ValueError("Sélectionnez au moins un fichier pour la recombinaison personnalisée.")
-    reference = next(
-        (path for source in ("R", "G", "B", "HA", "OIII", "IRPASS")
-         for candidate in selected_files.get(source, [])
-         if (path := candidate) is not None),
-        sources[0][1],
-    )
+    reference = best_fwhm_reference(list(dict.fromkeys(path for _, path in sources)))
     aligned_dir = Path(directory) / ".recombination_aligned"
     source_paths = list(dict.fromkeys(path for _, path in sources))
     expected_aligned = {
@@ -331,7 +349,10 @@ def _read_aligned_custom_sources(
         for path in source_paths
     }
     existing_aligned = set(aligned_dir.iterdir()) if aligned_dir.is_dir() else set()
-    if not expected_aligned.issubset(existing_aligned):
+    if (
+        not expected_aligned.issubset(existing_aligned)
+        or not _aligned_files_use_reference(expected_aligned, reference)
+    ):
         align_selected_images(source_paths, aligned_dir, reference_file=reference)
     data_by_source: dict[str, list[np.ndarray]] = {}
     first_header: fits.Header | None = None
@@ -409,11 +430,7 @@ def align_custom_channels(
     ]
     if not sources:
         raise ValueError("Sélectionnez au moins un fichier pour la recombinaison personnalisée.")
-    reference = next(
-        (path for source in ("R", "G", "B", "HA", "OIII", "IRPASS")
-         for path in selected_files.get(source, []) if path is not None),
-        sources[0],
-    )
+    reference = best_fwhm_reference(list(dict.fromkeys(sources)))
     aligned_dir = Path(directory) / ".recombination_aligned"
     aligner = align_selected_images_basic if basic else align_selected_images
     aligner(list(dict.fromkeys(sources)), aligned_dir, reference_file=reference)
@@ -468,12 +485,13 @@ def align_channels(
         )
     source_paths = list({path for path, _ in channels.values()})
     aligned_dir = Path(directory) / ".recombination_aligned"
+    reference = best_fwhm_reference(source_paths)
     print(
-        f"[Alignement RGB] Les images seront alignées sur le canal R "
-        f"dans {aligned_dir}."
+        f"[Alignement RGB] Les images seront alignées sur l'image au meilleur "
+        f"FWHM ({reference.name}) dans {aligned_dir}."
     )
     aligner = align_selected_images_basic if basic else align_selected_images
-    aligner(source_paths, aligned_dir, reference_file=channels["R"][0])
+    aligner(source_paths, aligned_dir, reference_file=reference)
     print("[Alignement RGB] Étape d'alignement terminée.")
     return aligned_dir
 
